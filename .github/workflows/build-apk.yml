@@ -1,0 +1,73 @@
+
+name: Build EXE Emulator APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'exe-emu.zip'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check source archive
+        run: test -f exe-emu.zip
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;26.3.11579264"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      - name: Extract EXE Emulator source
+        run: |
+          unzip -q exe-emu.zip -d source
+          test -f source/exe-emu/android/setup.sh
+          chmod +x source/exe-emu/android/setup.sh
+
+      - name: Download SDL2 2.30.11
+        run: |
+          curl -L --fail --retry 3 \
+            https://github.com/libsdl-org/SDL/releases/download/release-2.30.11/SDL2-2.30.11.tar.gz \
+            -o "$RUNNER_TEMP/SDL2-2.30.11.tar.gz"
+          tar -xzf "$RUNNER_TEMP/SDL2-2.30.11.tar.gz" -C "$RUNNER_TEMP"
+
+      - name: Generate Android project
+        run: |
+          source/exe-emu/android/setup.sh "$RUNNER_TEMP/SDL2-2.30.11"
+
+      - name: Build debug APK
+        working-directory: source/exe-emu/android/project
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXE-Emulator-debug-APK
+          path: source/exe-emu/android/project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
